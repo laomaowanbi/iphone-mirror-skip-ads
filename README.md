@@ -23,8 +23,12 @@
 4. **菜单栏图标改成媒体按钮语义**：在跑时显示 `⏸`（点它就暂停）、停下时显示 `▶︎`
    （点它就开始）；**左键直接切换监控，右键弹菜单**。
    坑：PyObjC 没暴露 `NSStatusBarButton.setSendActionOn_`（button 与它的 cell 都没有），
-   调一下就报 `AttributeError` 并静默中断 `buildMenu`；右键只能靠
-   `NSEvent.addGlobalMonitorForEventsMatchingMask_handler_` 实现。
+   调一下就报 `AttributeError` 并静默中断 `buildMenu`；右键靠
+   `NSEvent.addGlobalMonitor...` + `addLocalMonitor...` 双监控器接事件（点自己
+   status item 的事件属于本进程，global 覆盖不全）。菜单弹上用标准上下文菜单
+   API `menu.popUpContextMenu_event_(view, ev)`；旧版用
+   `popUpMenuPositioningItem_atLocation_inView_` 在事件监控回调里会被静默吞掉
+   （日志有弹出记录但不上屏，v2.1 修复）。
 5. **版本号集中一处**：`src/app.py` 里的 `VERSION`；App 的 `CFBundleShortVersionString`
    由 `scripts/make_app.sh` 自动读它，不会两边不一致。
 
@@ -263,6 +267,27 @@ iphone镜像去广告/
 4. **模板稳定性**：目前只有 1 套模板（NCC 实测 0.837~1.0），多广告场景待观察
 5. **窗口遮挡场景**：尚未处理（M3）
 6. 是否需要「口令」入口（后续 M4）
+
+### v2.1 修复记录（2026-11-28）
+
+菜单栏图标「无法点击打开菜单」，排查过程（全部实测，证据在 `errors.log` /
+`ad_monitor.log`）：
+
+1. 旧 `iconClicked_` 里 `NSApp` 从未导入 → 左键 action 一触发就 `NameError`
+   静默挂掉（全日志 0 条「点图标」记录）。
+2. 右键手动弹菜单：`menu.popUpMenuPositioningItem_atLocation_inView_` 在本机
+   macOS 26 + PyObjC（objc 12.2.2）上全废——index 0 报 "menu item 0 is not
+   present"，-1 同样拒绝（实测，`scripts/test_popup.py`）；私有绑定
+   `_popUpContextMenu_withEvent_forView_(ev, view, None)` 报
+   `-[NSEvent _hasInlineContent]: unrecognized selector`（事件类与 PyObjC
+   绑定不匹配）；`_popUpMenuWithEvent_forView_` 要求 event 非 nil 否则
+   NSInternalInconsistencyException。**手动弹菜单的所有 API 全部不可用。**
+3. 结论：放弃 v2.0「左键切换 / 右键菜单」媒体按钮语义，改用**标准菜单栏
+   app 机制**：`status_item.setMenu_(menu)` 由系统原生弹菜单（左/右键都弹，
+   零自定义弹窗逻辑，最稳）；开始/停止走菜单项「开始/停止监控」。
+4. 自检工具：`scripts/verify_rightclick.py`（CGEvent 真实右键 + 截屏 + ESC
+   关闭，用于非交互验证菜单弹出）。
+5. `error` 态图标不再被 ⏸ 覆盖，显示 ✕ 且 tooltip 带原因。
 
 ---
 

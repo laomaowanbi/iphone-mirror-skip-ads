@@ -9,7 +9,7 @@ PIDFILE="$DIR/logs/app.pid"
 running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; }
 
 if running; then
-	osascript -e 'display notification "监控程序已在运行（PID '"$(cat "$PIDFILE")"'）—— 点菜单栏 ▶︎/⏸ 图标控制（左键切换，右键菜单）" with title "iPhone 镜像去广告" sound name "Funk"'
+	osascript -e 'display notification "监控程序已在运行（PID '"$(cat "$PIDFILE")"'）—— 点菜单栏图标开菜单（开始/停止监控）" with title "iPhone 镜像去广告" sound name "Funk"'
 	exit 0
 fi
 
@@ -32,7 +32,7 @@ nohup "$PY" src/app.py >> logs/app_start.log 2>&1 &
 echo $! > "$PIDFILE"
 sleep 3
 if running; then
-	osascript -e 'display notification "已启动（PID '"$(cat "$PIDFILE")"'）：菜单栏出现 ▶︎ 图标\n左键点 = 开始/暂停，右键点 = 菜单" with title "iPhone 镜像去广告"'
+	osascript -e 'display notification "已启动（PID '"$(cat "$PIDFILE")"'）：菜单栏出现图标\n点图标开菜单，菜单里「开始/停止监控」切换" with title "iPhone 镜像去广告"'
 else
 	osascript -e 'display notification "启动失败，见 '"$DIR"'/logs/app_start.log" with title "iPhone 镜像去广告" sound name "Basso"'
 	rm -f "$PIDFILE"

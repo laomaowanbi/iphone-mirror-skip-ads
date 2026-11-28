@@ -41,4 +41,4 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 # plist 改过必须重签一次，否则签名与内容不一致
 codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "⚠️ codesign 失败（adhoc），本机仍可用"
 
-echo "✅ ${APP}  v${VER} 已生成/更新（双击即可启动，左键点图标 = 开始/暂停，右键 = 菜单）"
+echo "✅ ${APP}  v${VER} 已生成/更新（双击即可启动，点菜单栏图标开菜单，菜单里「开始/停止监控」切换）"

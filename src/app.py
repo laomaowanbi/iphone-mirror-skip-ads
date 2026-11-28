@@ -5,12 +5,15 @@ iPhone 镜像 · 短剧去广告 —— 菜单栏 app
 跑法：
   ~/Projects/mcp/.venv/bin/python src/app.py
 
-菜单栏图标含义：
-  ⏸  已停止
-  ▶︎  监控中（等待广告）
+菜单栏图标含义（v2.1 起为「点图标开菜单」标准语义）：
+  ▶︎  已停止
+  ⏸  监控中（等待广告）
   ⚡︎  正在跳过广告
   ⚠︎  镜像未连接
   ✕  出错（悬停看原因）
+点图标（左/右键均可）→ 弹菜单；菜单里「开始/停止监控」切换。
+（旧版「左键直接切换」媒体按钮语义已废弃：本 macOS 26 环境下所有手动
+弹菜单 API 实测全废，见 README v2.1 修复记录与 scripts/test_popup.py）
 """
 
 import os
@@ -28,7 +31,7 @@ import objc
 
 import core
 
-VERSION = "2.0"          # 改这一行即可；菜单、tooltip 与启动日志都会跟着显示
+VERSION = "2.1"          # 改这一行即可；菜单、tooltip 与启动日志都会跟着显示
 
 ROOT = core.ROOT
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -82,8 +85,8 @@ ICONS = {
 }
 
 STATUS_TEXT = {
-    "idle": "已停止（点图标开始监控）",
-    "watching": "监控中（点图标暂停）",
+    "idle": "已停止（菜单里点「开始监控」）",
+    "watching": "监控中（菜单里点「停止监控」）",
     "ad": "正在跳过广告",
     "ad_wait": "广告倒计时中，等解锁",
     "product": "误进商品页，点左上角返回中",
@@ -113,15 +116,14 @@ class AppDelegate(NSObject):
         self.status_item = bar.statusItemWithLength_(NSVariableStatusItemLength)
         btn = self.status_item.button()
         btn.setTitle_(ICONS["idle"])
-        btn.setToolTip_(f"短剧去广告 v{VERSION}\n左键点图标 = 开始 / 暂停，右键点 = 菜单")
-        btn.setTarget_(self)
-        btn.setAction_("iconClicked:")     # 默认只在「左键抬起」时触发
-        # ⚠️ PyObjC 没暴露 NSStatusBarButton 的 setSendActionOn_（button 本身与它的 cell
-        # 都没有，调一下就报 AttributeError 并静默中断 buildMenu，图标停在初始值）
-        # → 右键改用全局事件监控抓「右键按下」，落在本图标范围内才弹菜单。
-        self._right_monitor = AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
-            AppKit.NSEventMaskRightMouseDown, lambda ev: self._maybe_popup_menu(ev))
+        btn.setToolTip_(f"短剧去广告 v{VERSION}\n点图标开菜单（左/右键均可），「开始/停止监控」切换")
         self._build_menu_items()
+        # 本 macOS 26 环境下手动弹菜单 API 全部实测失效（scripts/test_popup.py + errors.log）：
+        #  · popUpMenuPositioningItem 拒收 index 0/-1（"menu item 0 is not present"）
+        #  · _popUpContextMenu_withEvent_forView_ 报 NSEvent 私有 selector 不匹配
+        # → 放弃「左键直接切换」媒体按钮语义，改用标准菜单栏 app 机制：
+        #   setMenu_ 让系统原生弹菜单（左/右键都会弹），切换走菜单项，最稳
+        self.status_item.setMenu_(self.menu)
         AppHelper.callLater(1.5, self._log_icon_pos)
 
     @objc.python_method
@@ -210,8 +212,10 @@ class AppDelegate(NSObject):
         icon = ICONS.get(st)
         if icon is None:                       # 未知状态：按在不在跑给 暂停/播放
             icon = "⏸" if running else "▶︎"
-        elif running and st in ("idle", "error"):
+        elif running and st == "idle":
             icon = "⏸"                        # 在跑但状态滞后 → 仍是「可暂停」
+        elif running and st == "error":
+            icon = "✕"                        # 空转错误态：显示异常，tooltip 给原因，左键仍停
         elif not running and st not in ("idle", "error"):
             icon = "▶︎"                        # 已停但状态未刷 → 仍是「可开始」
         self.status_item.button().setTitle_(icon)
@@ -264,38 +268,14 @@ class AppDelegate(NSObject):
 
     # ---------- 菜单动作 ----------
 
-    def iconClicked_(self, sender):
-        """图标本身的点击：左键 = 开始/暂停切换，右键（或 Ctrl+左键）= 弹菜单。"""
-        ev = NSApp.currentEvent()
-        is_right = (ev is not None
-                    and (ev.type() in (AppKit.NSEventTypeRightMouseDown,
-                                       AppKit.NSEventTypeRightMouseUp)
-                         or (ev.modifierFlags() & AppKit.NSEventModifierFlagControl)))
-        if not is_right:
-            log.info("点图标 → 切换监控（当前 running=%s）",
-                     bool(self.monitor and self.monitor.running))
-            self.toggleMonitor_(sender)
-            return
-        self._maybe_popup_menu(ev)
-
     @objc.python_method
-    def _maybe_popup_menu(self, ev=None):
-        """弹状态菜单：右键由全局事件监控触发（需确认真的点在本图标上），
-        Ctrl+左键由 iconClicked_ 转发过来。"""
-        try:
-            win = self.status_item.button().window()
-            if win is None:
-                return
-            f = win.frame()
-            m = AppKit.NSEvent.mouseLocation()          # 全局屏幕坐标（原点左下角）
-            if not (f.origin.x <= m.x <= f.origin.x + f.size.width
-                    and f.origin.y <= m.y <= f.origin.y + f.size.height):
-                return                                  # 右键点在别处，与本图标无关
-            log.info("右键/Ctrl+左键点在图标上 → 弹出菜单")
-            self.menu.popUpMenuPositioningItem_atLocation_inView_(
-                None, AppKit.NSMakePoint(0, 0), win.contentView())
-        except Exception as e:
-            log.warning("弹出菜单失败：%s", e)
+    def _notify(self, title, msg):
+        """启动/停止失败等无可见变化时用系统通知给反馈。"""
+        import subprocess
+        safe = msg.replace('"', "'")
+        subprocess.run(["osascript", "-e",
+                        'display notification "%s" with title "%s"' % (safe, title)],
+                       check=False)
 
     def toggleMonitor_(self, sender):
         if self.monitor and self.monitor.running:
@@ -311,6 +291,7 @@ class AppDelegate(NSObject):
         self.state = "idle"
         self.last_msg = "已停止"
         self.refreshUI()
+        self._notify("iPhone 镜像去广告", "监控已停止")
 
     @objc.python_method
     def start_monitor(self):
@@ -323,6 +304,7 @@ class AppDelegate(NSObject):
             self.state = "error"
             self.last_msg = "请先打开「iPhone 镜像」app"
             self.refreshUI()
+            self._notify("iPhone 镜像去广告", "启动失败：请先打开「iPhone 镜像」app")
             return
 
         axw, frame = core.get_window(app)
@@ -330,6 +312,7 @@ class AppDelegate(NSObject):
             self.state = "error"
             self.last_msg = "读不到镜像窗口"
             self.refreshUI()
+            self._notify("iPhone 镜像去广告", "启动失败：读不到镜像窗口")
             return
 
         if self.pin_window and axw is not None:
@@ -341,6 +324,7 @@ class AppDelegate(NSObject):
             self.state = "disconnected"
             self.last_msg = f"镜像未连接 {info}"
             self.refreshUI()
+            self._notify("iPhone 镜像去广告", f"镜像未连接（{info}），请锁定 iPhone 后点连接")
             return
 
         self.monitor = core.Monitor(on_event=self.onEvent,
