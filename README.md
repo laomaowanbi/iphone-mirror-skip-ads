@@ -1,6 +1,6 @@
 # iPhone 镜像 · 红果短剧去广告
 
-> 当前版本：**v2.0**（2026-11-28）
+> 当前版本：**v2.1**（2026-11-28）
 > 状态：**已在自用**（菜单栏监控 · 自动跳广告 · 误进商品页自动返回）
 > 目录：`~/projects/iphone镜像去广告/` ｜ GitHub：`laomaowanbi/iphone-mirror-skip-ads`
 
